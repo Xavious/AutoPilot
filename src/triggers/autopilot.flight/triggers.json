@@ -68,6 +68,46 @@
               "script": ""
        },
        {
+              "name": "autopilot.trigger.proximityLine",
+              "isActive": "no",
+              "isFolder": "no",
+              "multiline": "no",
+              "multilineDelta": "0",
+              "matchall": "no",
+              "filter": "no",
+              "fireLength": "0",
+              "highlight": "no",
+              "highlightFG": "#ff0000",
+              "highlightBG": "#ffff00",
+              "patterns": [
+                     {
+                            "pattern": "^(?<name>.+?)\\s+Prox: (?<prox>\\d+)\\s*$",
+                            "type": "regex"
+                     }
+              ],
+              "script": ""
+       },
+       {
+              "name": "autopilot.trigger.proximityEnd",
+              "isActive": "no",
+              "isFolder": "no",
+              "multiline": "no",
+              "multilineDelta": "0",
+              "matchall": "no",
+              "filter": "no",
+              "fireLength": "0",
+              "highlight": "no",
+              "highlightFG": "#ff0000",
+              "highlightBG": "#ffff00",
+              "patterns": [
+                     {
+                            "pattern": "^Your Coordinates:\\s+(?<x>-?\\d+) (?<y>-?\\d+) (?<z>-?\\d+)",
+                            "type": "regex"
+                     }
+              ],
+              "script": ""
+       },
+       {
               "name": "autopilot.trigger.calculate",
               "isActive": "yes",
               "isFolder": "no",

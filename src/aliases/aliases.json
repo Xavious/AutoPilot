@@ -35,6 +35,13 @@
               "isFolder": "no"
        },
        {
+              "name": "autopilot.alias.setProximityInterval",
+              "isActive": "yes",
+              "regex": "^ap proximity set\\s*(?<seconds>.*)$",
+              "script": "",
+              "isFolder": "no"
+       },
+       {
               "name": "autopilot.alias.setCapacity",
               "isActive": "yes",
               "regex": "^ap capacity set\\s*(?<capacity>.*)$",

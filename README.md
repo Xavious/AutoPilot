@@ -152,7 +152,7 @@ Use `ap help <section>` to view help for a specific topic:
 
 | Section | Description |
 |---------|-------------|
-| `ap help general` | General flight commands (status, fly, on, off, clear) |
+| `ap help general` | General flight commands (status, fly, on, off, clear, proximity) |
 | `ap help pad` | Landing pad preferences (set, clear, list) |
 | `ap help ship` | Ship attribute commands (set ship, enter, exit, hatch, capacity) |
 | `ap help shipmanage` | Ship management (save, load, delete ship templates) |
@@ -173,6 +173,7 @@ ap help general
 |---------|-------------|
 | `ap fly <planet>` | Fly to a single planet |
 | `ap fly <p1>,<p2>,<p3>` | Fly to multiple waypoints |
+| `ap proximity set <seconds>` | How often to re-scan proximity while waiting to get clear for a jump (default 20) |
 
 **Examples:**
 ```

@@ -170,6 +170,8 @@ function autopilot.alias.helpGeneral()
   cecho("   Disables autopilot triggers.\n\n")
   cecho("<yellow>ap clear<reset>\n")
   cecho("   Clears all autopilot attributes (ship, route, waypoints, destination).\n\n")
+  cecho("<yellow>ap proximity set <seconds><reset>\n")
+  cecho("   Sets how often to re-scan proximity while waiting to get clear for a hyperspace jump (default 20).\n\n")
   cecho("<gray>Use<reset> <cyan>ap help general<reset> <gray>to see just this section.\n\n")
 end
 
@@ -551,6 +553,23 @@ function autopilot.alias.setHatch()
   end
   autopilot.ship.hatchcode = matches.code
   autopilot.alias.status()
+end
+
+function autopilot.alias.setProximityInterval()
+  debugc("autopilot.alias.setProximityInterval()")
+  local seconds = tonumber(matches.seconds)
+  if not seconds or seconds < 1 or seconds ~= math.floor(seconds) then
+    cecho("-----------------[ <cyan>AutoPilot<reset> ]----------------\n")
+    cecho("<red>ap proximity set <seconds><reset>\n")
+    cecho("<gray>Current interval:<reset> <yellow>"..autopilot.proximityPollInterval.."s<reset>\n")
+    cecho("----------------Usage Example----------------\n")
+    cecho("<yellow>ap proximity set 20\n")
+    return
+  end
+
+  autopilot.proximityPollInterval = seconds
+  table.save(getMudletHomeDir().."/AutoPilot.lua", autopilot)
+  cecho("[<cyan>AutoPilot<reset>] Proximity scan interval set to <yellow>"..seconds.."s<reset>\n")
 end
 
 function autopilot.alias.setCapacity()
@@ -1150,9 +1169,8 @@ function autopilot.trigger.launch()
 
     local x, y, z = station.coords.x, station.coords.y, station.coords.z
     if autopilot.isDeepSpaceStation(station) then
-      -- Deep space: jump right on top of it. Drop to minimum speed first so we don't overshoot.
+      -- Deep space: jump right on top of it. Speed drops to 1 right before the jump (see engageHyperspace)
       cecho("\n[<cyan>AutoPilot<reset>] Deep-space station <cyan>"..station.name.."<reset>, jumping to saved coordinates.\n")
-      send("speed 1")
     else
       -- Orbital: calculate refuses anything within 500 of the planet, so offset one axis
       local offset = autopilot.stationOrbitOffset
@@ -1182,6 +1200,90 @@ end
 
 function autopilot.trigger.calculate()
   debugc("autopilot.trigger.calculate()")
+  -- Don't jump blind: check proximity first and wait until we're clear
+  autopilot.checkProximity()
+end
+
+-- Hyperspace refuses to engage within this range of a planet, star or ship
+autopilot.hyperspaceClearance = 500
+-- Seconds between proximity checks while we wait to get clear (saved; change with "ap proximity set <seconds>")
+autopilot.proximityPollInterval = autopilot.proximityPollInterval or 20
+
+local function flightActive()
+  return autopilot.destination ~= nil and not autopilot.cargoPaused
+    and (isActive("autopilot.flight", "trigger") or 0) > 0
+end
+
+local function stopProximityCapture()
+  disableTrigger("autopilot.trigger.proximityLine")
+  disableTrigger("autopilot.trigger.proximityEnd")
+end
+
+-- Send "proximity" and collect the results; proximityEnd decides whether to jump
+function autopilot.checkProximity()
+  debugc("autopilot.checkProximity()")
+  if not flightActive() then return end
+
+  local check = {objects = {}, pending = true}
+  autopilot.proximity = check
+  enableTrigger("autopilot.trigger.proximityLine")
+  enableTrigger("autopilot.trigger.proximityEnd")
+  send("proximity")
+
+  -- Fallback: if the scan output never arrives, jump the old way and let hyperspaceFail retry
+  tempTimer(5, function()
+    if autopilot.proximity == check and check.pending then
+      check.pending = false
+      stopProximityCapture()
+      cecho("\n[<cyan>AutoPilot<reset>] <yellow>No proximity scan received<reset>, attempting jump anyway.\n")
+      autopilot.engageHyperspace()
+    end
+  end)
+end
+
+-- One object line, e.g. "Lorrd        Prox: 151" or "JumpMaster 5000 'Name'   Prox: 114"
+function autopilot.trigger.proximityLine()
+  local check = autopilot.proximity
+  if not check or not check.pending then return end
+
+  -- Planets, stars and ships (including stations) all block the jump
+  local name = matches.name:match("^%s*(.-)%s*$")
+  table.insert(check.objects, {name = name, prox = tonumber(matches.prox)})
+end
+
+-- "Your Coordinates:" ends the scan
+function autopilot.trigger.proximityEnd()
+  local check = autopilot.proximity
+  if not check or not check.pending then return end
+  check.pending = false
+  stopProximityCapture()
+
+  local blocker
+  for _, obj in ipairs(check.objects) do
+    if obj.prox < autopilot.hyperspaceClearance then
+      if not blocker or obj.prox < blocker.prox then
+        blocker = obj
+      end
+    end
+  end
+
+  if blocker then
+    cecho("\n[<cyan>AutoPilot<reset>] Too close to <cyan>"..blocker.name.."<reset> (prox <yellow>"..blocker.prox.."<reset>/"..autopilot.hyperspaceClearance..")\n")
+    cecho("[<cyan>AutoPilot<reset>] Next proximity scan: <yellow>"..autopilot.proximityPollInterval.."s<reset>\n")
+    tempTimer(autopilot.proximityPollInterval, function() autopilot.checkProximity() end)
+    return
+  end
+
+  autopilot.engageHyperspace()
+end
+
+-- Clear to jump. Deep-space stations drop to speed 1 first so we don't overshoot on exit.
+function autopilot.engageHyperspace()
+  if not flightActive() then return end
+  if autopilot.isDeepSpaceStation(autopilot.destination.station) then
+    send("speed 1")
+    autopilot.destination.slowedForJump = true
+  end
   send("hyperspace")
 end
 
@@ -1393,7 +1495,14 @@ end
 
 function autopilot.trigger.hyperspaceFail()
   debugc("autopilot.trigger.hyperspaceFail()")
-  tempTimer(20, [[send("hyperspace")]])
+  -- Shouldn't normally happen now that we check proximity first, but if it does, wait and re-check.
+  -- If we dropped to speed 1 for the jump, go back to full speed so we clear the obstacle quickly
+  -- (engageHyperspace drops it to 1 again once we're clear).
+  if autopilot.destination and autopilot.destination.slowedForJump then
+    autopilot.destination.slowedForJump = false
+    send("speed 150")
+  end
+  tempTimer(autopilot.proximityPollInterval, function() autopilot.checkProximity() end)
 end
 
 function autopilot.trigger.fail()
