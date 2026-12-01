@@ -67,6 +67,7 @@ The GUI has six tabs:
 
 3. **View profit:**
    - Command-line: `ap profit`
+   - While you're carrying cargo, the report also shows its purchase cost and an adjusted profit and credits/hour that count it as reinvested
 
 ## GUI Guide
 
@@ -328,6 +329,16 @@ When running cargo with a manifest:
 - Check for Mudlet errors in console
 
 ## Changelog
+
+### v2.2.0
+
+**New**
+- **Proximity check before jumping.** When hyperspace calculations finish, AutoPilot runs `proximity` and only jumps once nothing (planet, star, or ship) is within 500. If something is too close, it re-scans on an interval instead of retrying the jump blind.
+- **`ap proximity set <seconds>`** sets how often to re-scan while waiting to get clear (default 20). Saved with your settings.
+- **Cargo in hold on the profit report.** `ap profit` now shows the cost of the load you're carrying, plus an adjusted profit and credits/hour that count that load as reinvested rather than spent.
+
+**Changed**
+- Deep-space stations now drop to `speed 1` right before the jump instead of right after launch, so the ship leaves orbit at full speed. If the jump still fails, AutoPilot goes back to `speed 150` until it's clear.
 
 ### v2.1.0
 

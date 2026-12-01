@@ -152,6 +152,17 @@ function autopilot.alias.profit()
   cecho("<cyan>Fuel Cost       : <reset>" .. formatCredits(autopilot.fuelCost) .. "\n")
   cecho("<cyan>Profit          : <reset>" .. formatCredits(autopilot.profit) .. "\n")
   cecho("<cyan>Credits/Hour    : <reset>" .. formatCredits(perHour, 2) .. "\n")
+
+  -- The latest purchase counts as expense but hasn't been sold yet. Adding it back shows
+  -- what the session is worth with that reinvested load counted as an asset.
+  if autopilot.cargoHold and autopilot.cargoHold.cost then
+    local adjustedProfit = autopilot.profit + autopilot.cargoHold.cost
+    local adjustedPerHour = elapsed > 0 and (adjustedProfit / elapsed) * 3600 or 0
+    cecho("<white>---------------------------------------------\n")
+    cecho("<cyan>Cargo in Hold   : <reset>" .. formatCredits(autopilot.cargoHold.cost) .. " <gray>(" .. (autopilot.cargoHold.resource or "?") .. ")<reset>\n")
+    cecho("<cyan>Adj. Profit     : <reset>" .. formatCredits(adjustedProfit) .. "\n")
+    cecho("<cyan>Adj. Credits/Hr : <reset>" .. formatCredits(adjustedPerHour, 2) .. "\n")
+  end
   cecho("<white>---------------------------------------------<reset>\n")
 end
 
@@ -992,6 +1003,7 @@ function autopilot.alias.startCargo()
   autopilot.expense = 0
   autopilot.revenue = 0
   autopilot.fuelCost = 0
+  autopilot.cargoHold = nil
   autopilot.startTime = getEpoch()
 
   -- Buy cargo for first delivery
@@ -1033,6 +1045,7 @@ function autopilot.alias.pauseCargo()
     expense = autopilot.expense,
     revenue = autopilot.revenue,
     fuelCost = autopilot.fuelCost,
+    cargoHold = table.deepcopy(autopilot.cargoHold),
     startTime = autopilot.startTime,
     useContraband = autopilot.useContraband
   }
@@ -1054,6 +1067,7 @@ function autopilot.alias.resumeCargo()
   autopilot.expense = autopilot.pausedState.expense
   autopilot.revenue = autopilot.pausedState.revenue
   autopilot.fuelCost = autopilot.pausedState.fuelCost
+  autopilot.cargoHold = table.deepcopy(autopilot.pausedState.cargoHold)
   autopilot.startTime = autopilot.pausedState.startTime
   autopilot.useContraband = autopilot.pausedState.useContraband
 
@@ -1074,6 +1088,7 @@ function autopilot.alias.resumeCargo()
     send(sellCommand.." \""..autopilot.ship.name.."\" '"..delivery.resource.."' "..autopilot.ship.capacity)
   else
     -- Assume ship is empty and at the correct cargo pad - buy next cargo
+    autopilot.cargoHold = nil
     local delivery = autopilot.currentManifest.deliveries[autopilot.deliveryIndex]
     local buyCommand = autopilot.getCargoCommand(delivery, "buy")
     
@@ -1512,7 +1527,10 @@ end
 
 function autopilot.trigger.cargoPurchased()
   debugc("autopilot.trigger.cargoPurchased()")
-  autopilot.expense = autopilot.expense + matches.cost
+  local cost = tonumber(matches.cost) or 0
+  autopilot.expense = autopilot.expense + cost
+  -- Track what's in the hold so the profit report can show credits reinvested in the current load
+  autopilot.cargoHold = {cost = cost, resource = matches.resource}
 
   -- Get current delivery
   local delivery = autopilot.currentManifest.deliveries[autopilot.deliveryIndex]
@@ -1539,6 +1557,7 @@ end
 function autopilot.trigger.cargoSold()
   debugc("autopilot.trigger.cargoSold()")
   autopilot.revenue = autopilot.revenue + matches.cost
+  autopilot.cargoHold = nil
   autopilot.profit = autopilot.revenue - autopilot.expense - autopilot.fuelCost
 
   -- Check if cargo run is paused - if so, don't move to next delivery
